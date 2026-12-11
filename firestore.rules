@@ -1,0 +1,353 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HELPERS ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isAdmin() {
+      return isSignedIn() && (
+        ('email' in request.auth.token && 'email_verified' in request.auth.token &&
+         request.auth.token.email == 'fa5703563@gmail.com' && request.auth.token.email_verified == true) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- ENTITY VALIDATION HELPERS ---
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 50 &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 120)) &&
+             (!('avatarId' in data) || (data.avatarId is string && data.avatarId.size() <= 40)) &&
+             data.coins is int && data.coins >= 0 && data.coins <= 10000000 &&
+             data.promoPoints is int && data.promoPoints >= 0 && data.promoPoints <= 1000000 &&
+             (!('unlockedLevelIds' in data) || (data.unlockedLevelIds is list && data.unlockedLevelIds.size() <= 30 && (data.unlockedLevelIds.size() == 0 || data.unlockedLevelIds[0] is string))) &&
+             (!('completedLevelIds' in data) || (data.completedLevelIds is list && data.completedLevelIds.size() <= 30 && (data.completedLevelIds.size() == 0 || data.completedLevelIds[0] is string))) &&
+             (!('totalStars' in data) || (data.totalStars is int && data.totalStars >= 0 && data.totalStars <= 150)) &&
+             (!('totalCoinsEarned' in data) || (data.totalCoinsEarned is int && data.totalCoinsEarned >= 0)) &&
+             (!('totalAdsWatched' in data) || (data.totalAdsWatched is int && data.totalAdsWatched >= 0)) &&
+             (!('dailyStreak' in data) || (data.dailyStreak is int && data.dailyStreak >= 0 && data.dailyStreak <= 3650)) &&
+             (!('lastDailyClaimDay' in data) || (data.lastDailyClaimDay is string && data.lastDailyClaimDay.size() <= 20)) &&
+             (!('referralCode' in data) || (data.referralCode is string && data.referralCode.size() >= 4 && data.referralCode.size() <= 16)) &&
+             (!('referredByCode' in data) || (data.referredByCode is string && data.referredByCode.size() <= 16)) &&
+             (!('referralRewardClaimed' in data) || data.referralRewardClaimed is bool) &&
+             (!('referralCount' in data) || (data.referralCount is int && data.referralCount >= 0)) &&
+             data.accountStatus in ['active', 'suspended'] &&
+             (!('soundEnabled' in data) || data.soundEnabled is bool) &&
+             (!('musicEnabled' in data) || data.musicEnabled is bool) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidTransaction(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+             data.category in ['level_reward', 'ad_multiplier', 'ad_watch', 'daily_login', 'mission', 'referral', 'level_unlock', 'admin_adjustment'] &&
+             data.currency in ['COINS', 'PROMO'] &&
+             data.amount is int && data.amount >= -10000 && data.amount <= 5000 &&
+             data.status in ['verified', 'pending', 'rejected'] &&
+             data.adVerified is bool &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidMissionProgress(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.missionId is string && data.missionId.size() >= 1 && data.missionId.size() <= 64 &&
+             data.progress is int && data.progress >= 0 && data.progress <= 100000 &&
+             data.claimed is bool &&
+             data.periodKey is string && data.periodKey.size() >= 1 && data.periodKey.size() <= 24 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidLevelCompletion(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.worldId is int && data.worldId >= 1 && data.worldId <= 5 &&
+             data.levelNumber is int && data.levelNumber >= 1 && data.levelNumber <= 5 &&
+             data.stars is int && data.stars >= 1 && data.stars <= 3 &&
+             data.coinsEarned is int && data.coinsEarned >= 0 && data.coinsEarned <= 1500 &&
+             data.multiplierApplied is int && data.multiplierApplied >= 1 && data.multiplierApplied <= 3 &&
+             data.adVerified is bool &&
+             data.durationSeconds is int && data.durationSeconds >= 1 && data.durationSeconds <= 3600 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidReferralCodeDoc(data) {
+      return data.code is string && data.code.size() >= 4 && data.code.size() <= 16 &&
+             data.ownerUid is string && data.ownerUid.size() >= 1 && data.ownerUid.size() <= 128 &&
+             data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 50 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidReferral(data) {
+      return data.referredUid is string && data.referredUid.size() >= 1 && data.referredUid.size() <= 128 &&
+             data.referredName is string && data.referredName.size() >= 1 && data.referredName.size() <= 50 &&
+             data.referrerUid is string && data.referrerUid.size() >= 1 && data.referrerUid.size() <= 128 &&
+             data.referrerCode is string && data.referrerCode.size() >= 4 && data.referrerCode.size() <= 16 &&
+             data.status in ['pending', 'qualified', 'rewarded'] &&
+             data.rewardCoins is int && data.rewardCoins >= 0 && data.rewardCoins <= 500 &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidGameSettings(data) {
+      return data.rewardedAdUnitId is string && data.rewardedAdUnitId.size() >= 5 && data.rewardedAdUnitId.size() <= 120 &&
+             data.adsEnabled is bool &&
+             data.adGateAfterLevel is int && data.adGateAfterLevel >= 1 && data.adGateAfterLevel <= 5 &&
+             data.fallbackUnlockCostCoins is int && data.fallbackUnlockCostCoins >= 0 && data.fallbackUnlockCostCoins <= 5000 &&
+             data.watchAdBonusCoins is int && data.watchAdBonusCoins >= 0 && data.watchAdBonusCoins <= 1000 &&
+             data.dailyBaseCoins is int && data.dailyBaseCoins >= 0 && data.dailyBaseCoins <= 1000 &&
+             data.referralBonusCoins is int && data.referralBonusCoins >= 0 && data.referralBonusCoins <= 1000 &&
+             (!('surveyPartnerEnabled' in data) || data.surveyPartnerEnabled is bool) &&
+             (!('surveyPartnerName' in data) || (data.surveyPartnerName is string && data.surveyPartnerName.size() <= 60)) &&
+             (!('doubleMultiplierEnabled' in data) || data.doubleMultiplierEnabled is bool) &&
+             (!('tripleMultiplierEnabled' in data) || data.tripleMultiplierEnabled is bool) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidMissionCatalog(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 60 &&
+             data.description is string && data.description.size() >= 1 && data.description.size() <= 160 &&
+             data.type in ['daily', 'weekly', 'achievement'] &&
+             data.metric in ['coins_collected', 'levels_completed', 'chests_opened', 'ads_watched', 'three_stars'] &&
+             data.target is int && data.target >= 1 && data.target <= 100000 &&
+             data.rewardCoins is int && data.rewardCoins >= 1 && data.rewardCoins <= 1500 &&
+             data.active is bool &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidWorldConfig(data) {
+      return data.worldNumber is int && data.worldNumber >= 1 && data.worldNumber <= 5 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 50 &&
+             data.subtitle is string && data.subtitle.size() >= 1 && data.subtitle.size() <= 100 &&
+             data.baseRewardCoins is int && data.baseRewardCoins >= 10 && data.baseRewardCoins <= 1000 &&
+             data.adGateAfterLevel is int && data.adGateAfterLevel >= 1 && data.adGateAfterLevel <= 5 &&
+             data.enabled is bool &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidAdminDoc(data) {
+      return data.email is string && data.email.size() >= 3 && data.email.size() <= 120 &&
+             data.role is string && data.role.size() >= 1 && data.role.size() <= 30 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    // --- COLLECTION RULES ---
+
+    match /users/{userId} {
+      allow get: if isSignedIn() && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       (
+                         isAdmin() ||
+                         (
+                           isOwner(userId) &&
+                           incoming().userId == userId &&
+                           incoming().coins == 100 &&
+                           incoming().promoPoints == 0 &&
+                           incoming().accountStatus == 'active' &&
+                           incoming().referralCount == 0 &&
+                           incoming().keys().hasAll(['userId', 'displayName', 'coins', 'promoPoints', 'accountStatus', 'createdAt', 'updatedAt'])
+                         )
+                       );
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       (
+                         isAdmin() ||
+                         (
+                           isOwner(userId) &&
+                           existing().accountStatus == 'active' &&
+                           incoming().userId == existing().userId &&
+                           incoming().createdAt == existing().createdAt &&
+                           incoming().promoPoints == existing().promoPoints &&
+                           incoming().accountStatus == existing().accountStatus &&
+                           incoming().referralCode == existing().referralCode &&
+                           (!('referralCount' in incoming()) || !('referralCount' in existing()) || incoming().referralCount <= existing().referralCount + 1) &&
+                           incoming().coins <= existing().coins + 1500 &&
+                           (!('totalAdsWatched' in incoming()) || !('totalAdsWatched' in existing()) || incoming().totalAdsWatched <= existing().totalAdsWatched + 1) &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'displayName', 'avatarId', 'coins', 'unlockedLevelIds', 'completedLevelIds',
+                             'totalStars', 'totalCoinsEarned', 'totalAdsWatched', 'dailyStreak',
+                             'lastDailyClaimDay', 'referredByCode', 'referralRewardClaimed', 'referralCount',
+                             'soundEnabled', 'musicEnabled', 'updatedAt'
+                           ])
+                         )
+                       );
+
+      allow delete: if isAdmin();
+
+      match /transactions/{txId} {
+        allow get: if isSignedIn() && isValidId(txId) && (isOwner(userId) || isAdmin());
+        allow list: if isSignedIn() && (isOwner(userId) || isAdmin());
+
+        allow create: if isSignedIn() &&
+                         isValidId(txId) &&
+                         isValidTransaction(incoming()) &&
+                         (
+                           isAdmin() ||
+                           (
+                             isOwner(userId) &&
+                             incoming().userId == userId &&
+                             incoming().currency == 'COINS' &&
+                             incoming().amount <= 1500
+                           )
+                         );
+
+        allow update, delete: if isAdmin();
+      }
+
+      match /missions/{missionProgressId} {
+        allow get: if isSignedIn() && isValidId(missionProgressId) && (isOwner(userId) || isAdmin());
+        allow list: if isSignedIn() && (isOwner(userId) || isAdmin());
+
+        allow create: if isSignedIn() &&
+                         isValidId(missionProgressId) &&
+                         isValidMissionProgress(incoming()) &&
+                         (isAdmin() || (isOwner(userId) && incoming().userId == userId));
+
+        allow update: if isSignedIn() &&
+                         isValidId(missionProgressId) &&
+                         isValidMissionProgress(incoming()) &&
+                         (
+                           isAdmin() ||
+                           (
+                             isOwner(userId) &&
+                             incoming().userId == existing().userId &&
+                             incoming().missionId == existing().missionId &&
+                             incoming().createdAt == existing().createdAt &&
+                             (!existing().claimed || incoming().claimed == true) &&
+                             incoming().diff(existing()).affectedKeys().hasOnly(['progress', 'claimed', 'periodKey', 'updatedAt'])
+                           )
+                         );
+
+        allow delete: if isAdmin();
+      }
+    }
+
+    match /levelCompletions/{completionId} {
+      allow get: if isSignedIn() && isValidId(completionId) && (isAdmin() || existing().userId == request.auth.uid);
+      allow list: if isSignedIn() && (isAdmin() || existing().userId == request.auth.uid);
+      allow create: if isSignedIn() &&
+                       isValidId(completionId) &&
+                       isValidLevelCompletion(incoming()) &&
+                       incoming().userId == request.auth.uid;
+      allow update, delete: if isAdmin();
+    }
+
+    match /referralCodes/{code} {
+      allow get: if isSignedIn() && isValidId(code);
+      allow list: if isAdmin();
+      allow create: if isSignedIn() &&
+                       isValidId(code) &&
+                       isValidReferralCodeDoc(incoming()) &&
+                       incoming().code == code &&
+                       incoming().ownerUid == request.auth.uid;
+      allow update, delete: if isAdmin();
+    }
+
+    match /referrals/{referralId} {
+      allow get: if isSignedIn() && isValidId(referralId) &&
+                    (isAdmin() || existing().referredUid == request.auth.uid || existing().referrerUid == request.auth.uid);
+      allow list: if isSignedIn() &&
+                     (isAdmin() || existing().referrerUid == request.auth.uid || existing().referredUid == request.auth.uid);
+      allow create: if isSignedIn() &&
+                       isValidId(referralId) &&
+                       referralId == request.auth.uid &&
+                       isValidReferral(incoming()) &&
+                       incoming().referredUid == request.auth.uid &&
+                       incoming().referrerUid != request.auth.uid &&
+                       incoming().status == 'pending' &&
+                       exists(/databases/$(database)/documents/referralCodes/$(incoming().referrerCode));
+      allow update: if isSignedIn() &&
+                       isValidId(referralId) &&
+                       isValidReferral(incoming()) &&
+                       (
+                         isAdmin() ||
+                         (
+                           existing().referredUid == request.auth.uid &&
+                           existing().status == 'pending' &&
+                           incoming().referredUid == existing().referredUid &&
+                           incoming().referrerUid == existing().referrerUid &&
+                           incoming().referrerCode == existing().referrerCode &&
+                           incoming().rewardCoins == existing().rewardCoins &&
+                           incoming().createdAt == existing().createdAt &&
+                           incoming().status == 'qualified' &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+                         ) ||
+                         (
+                           existing().referrerUid == request.auth.uid &&
+                           existing().status == 'qualified' &&
+                           incoming().referredUid == existing().referredUid &&
+                           incoming().referrerUid == existing().referrerUid &&
+                           incoming().referrerCode == existing().referrerCode &&
+                           incoming().rewardCoins == existing().rewardCoins &&
+                           incoming().createdAt == existing().createdAt &&
+                           incoming().status == 'rewarded' &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+                         )
+                       );
+      allow delete: if isAdmin();
+    }
+
+    match /config/{docId} {
+      allow get: if isSignedIn() && isValidId(docId);
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() && isValidId(docId) && isValidGameSettings(incoming());
+      allow delete: if isAdmin();
+    }
+
+    match /missions/{missionId} {
+      allow get: if isSignedIn() && isValidId(missionId);
+      allow list: if isSignedIn();
+      allow create, update: if isAdmin() && isValidId(missionId) && isValidMissionCatalog(incoming());
+      allow delete: if isAdmin();
+    }
+
+    match /worlds/{worldId} {
+      allow get: if isSignedIn() && isValidId(worldId);
+      allow list: if isSignedIn();
+      allow create, update: if isAdmin() && isValidId(worldId) && isValidWorldConfig(incoming());
+      allow delete: if isAdmin();
+    }
+
+    match /admins/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() && isValidId(uid) && isValidAdminDoc(incoming());
+      allow delete: if isAdmin();
+    }
+  }
+}

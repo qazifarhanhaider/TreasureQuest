@@ -1,0 +1,215 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated player profile, virtual coin balance, level progression, and streak metadata.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the player." },
+        "displayName": { "type": "string", "description": "Player display name." },
+        "email": { "type": "string", "description": "Player Google email (PII)." },
+        "avatarId": { "type": "string", "description": "Selected explorer avatar identifier." },
+        "coins": { "type": "integer", "description": "Non-transferable virtual in-game coin balance." },
+        "promoPoints": { "type": "integer", "description": "Separate promotional reward points managed by admin." },
+        "unlockedLevelIds": { "type": "array", "description": "Unlocked level keys such as 1_1, 1_2." },
+        "completedLevelIds": { "type": "array", "description": "Completed level keys." },
+        "totalStars": { "type": "integer", "description": "Cumulative stars earned across levels." },
+        "totalCoinsEarned": { "type": "integer", "description": "Lifetime virtual coins earned." },
+        "totalAdsWatched": { "type": "integer", "description": "Verified rewarded ad completions." },
+        "dailyStreak": { "type": "integer", "description": "Consecutive daily login claim streak." },
+        "lastDailyClaimDay": { "type": "string", "description": "ISO date string of last daily chest claim." },
+        "referralCode": { "type": "string", "description": "Unique shareable referral code." },
+        "referredByCode": { "type": "string", "description": "Referral code claimed by this user." },
+        "referralRewardClaimed": { "type": "boolean", "description": "Whether referral qualification reward was settled." },
+        "referralCount": { "type": "integer", "description": "Count of qualified referrals." },
+        "accountStatus": { "type": "string", "enum": ["active", "suspended"], "description": "Account status controlled by admin." },
+        "soundEnabled": { "type": "boolean", "description": "Sound effects toggle." },
+        "musicEnabled": { "type": "boolean", "description": "Background music toggle." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp of creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp of last update." }
+      },
+      "required": ["userId", "displayName", "coins", "promoPoints", "accountStatus", "createdAt", "updatedAt"]
+    },
+    "WalletTransaction": {
+      "title": "WalletTransaction",
+      "description": "Immutable reward and coin transaction history record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "category": { "type": "string", "enum": ["level_reward", "ad_multiplier", "ad_watch", "daily_login", "mission", "referral", "level_unlock", "admin_adjustment"] },
+        "currency": { "type": "string", "enum": ["COINS", "PROMO"] },
+        "amount": { "type": "integer" },
+        "status": { "type": "string", "enum": ["verified", "pending", "rejected"] },
+        "adVerified": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "category", "currency", "amount", "status", "adVerified", "createdAt"]
+    },
+    "MissionProgress": {
+      "title": "MissionProgress",
+      "description": "Per-user progress and claim state for a mission or achievement.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "missionId": { "type": "string" },
+        "progress": { "type": "integer" },
+        "claimed": { "type": "boolean" },
+        "periodKey": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "missionId", "progress", "claimed", "periodKey", "createdAt", "updatedAt"]
+    },
+    "LevelCompletion": {
+      "title": "LevelCompletion",
+      "description": "Recorded level completion analytics and reward audit log.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "worldId": { "type": "integer" },
+        "levelNumber": { "type": "integer" },
+        "stars": { "type": "integer" },
+        "coinsEarned": { "type": "integer" },
+        "multiplierApplied": { "type": "integer" },
+        "adVerified": { "type": "boolean" },
+        "durationSeconds": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "worldId", "levelNumber", "stars", "coinsEarned", "multiplierApplied", "adVerified", "durationSeconds", "createdAt"]
+    },
+    "ReferralCode": {
+      "title": "ReferralCode",
+      "description": "Non-PII lookup mapping referral codes to owner UIDs.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "ownerUid", "ownerName", "createdAt"]
+    },
+    "Referral": {
+      "title": "Referral",
+      "description": "Referral tracking record keyed by referred user UID to prevent duplicates.",
+      "type": "object",
+      "properties": {
+        "referredUid": { "type": "string" },
+        "referredName": { "type": "string" },
+        "referrerUid": { "type": "string" },
+        "referrerCode": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "qualified", "rewarded"] },
+        "rewardCoins": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["referredUid", "referredName", "referrerUid", "referrerCode", "status", "rewardCoins", "createdAt", "updatedAt"]
+    },
+    "GameSettings": {
+      "title": "GameSettings",
+      "description": "Admin-controlled reward rates, ad placements, and unlock rules.",
+      "type": "object",
+      "properties": {
+        "rewardedAdUnitId": { "type": "string" },
+        "adsEnabled": { "type": "boolean" },
+        "adGateAfterLevel": { "type": "integer" },
+        "fallbackUnlockCostCoins": { "type": "integer" },
+        "watchAdBonusCoins": { "type": "integer" },
+        "dailyBaseCoins": { "type": "integer" },
+        "referralBonusCoins": { "type": "integer" },
+        "surveyPartnerEnabled": { "type": "boolean" },
+        "surveyPartnerName": { "type": "string" },
+        "doubleMultiplierEnabled": { "type": "boolean" },
+        "tripleMultiplierEnabled": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["rewardedAdUnitId", "adsEnabled", "adGateAfterLevel", "fallbackUnlockCostCoins", "watchAdBonusCoins", "dailyBaseCoins", "referralBonusCoins", "updatedAt"]
+    },
+    "MissionCatalog": {
+      "title": "MissionCatalog",
+      "description": "Admin-configured mission and achievement definitions.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "type": { "type": "string", "enum": ["daily", "weekly", "achievement"] },
+        "metric": { "type": "string", "enum": ["coins_collected", "levels_completed", "chests_opened", "ads_watched", "three_stars"] },
+        "target": { "type": "integer" },
+        "rewardCoins": { "type": "integer" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "description", "type", "metric", "target", "rewardCoins", "active", "createdAt", "updatedAt"]
+    },
+    "WorldConfig": {
+      "title": "WorldConfig",
+      "description": "Admin-managed world configuration.",
+      "type": "object",
+      "properties": {
+        "worldNumber": { "type": "integer" },
+        "name": { "type": "string" },
+        "subtitle": { "type": "string" },
+        "baseRewardCoins": { "type": "integer" },
+        "adGateAfterLevel": { "type": "integer" },
+        "enabled": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["worldNumber", "name", "subtitle", "baseRewardCoins", "adGateAfterLevel", "enabled", "updatedAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Verified administrator role mapping.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string" },
+        "role": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "role", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-isolated player profile and virtual currency balances."
+    },
+    "/users/{userId}/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/WalletTransaction" },
+      "description": "Immutable reward and coin transaction history per player."
+    },
+    "/users/{userId}/missions/{missionProgressId}": {
+      "schema": { "$ref": "#/entities/MissionProgress" },
+      "description": "Per-player mission progress and claim tracking."
+    },
+    "/levelCompletions/{completionId}": {
+      "schema": { "$ref": "#/entities/LevelCompletion" },
+      "description": "Level completion records for player history and admin analytics."
+    },
+    "/referralCodes/{code}": {
+      "schema": { "$ref": "#/entities/ReferralCode" },
+      "description": "Public-to-signed-in referral code resolution without exposing PII."
+    },
+    "/referrals/{referralId}": {
+      "schema": { "$ref": "#/entities/Referral" },
+      "description": "Referral anti-abuse tracking keyed by referred player UID."
+    },
+    "/config/{docId}": {
+      "schema": { "$ref": "#/entities/GameSettings" },
+      "description": "Server-controlled reward rates and ad placement settings."
+    },
+    "/missions/{missionId}": {
+      "schema": { "$ref": "#/entities/MissionCatalog" },
+      "description": "Admin-managed daily missions, weekly challenges, and achievements."
+    },
+    "/worlds/{worldId}": {
+      "schema": { "$ref": "#/entities/WorldConfig" },
+      "description": "Admin-managed world settings and progression thresholds."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Admin privilege lookup table."
+    }
+  }
+}

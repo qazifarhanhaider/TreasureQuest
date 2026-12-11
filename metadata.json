@@ -1,0 +1,6 @@
+{
+  "name": "Treasure Quest",
+  "description": "3D treasure adventure game with 5 themed worlds, progressive levels, daily missions, rewards wallet, referrals, and cloud sync.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
